@@ -20,6 +20,7 @@ STAGE_TEXT = {
     dl.MERGING: "Merging video and audio",
     dl.MP3: "Converting to MP3",
     dl.REMUX: "Packing into MP4",
+    dl.RECODE: "Re-encoding for QuickTime",
     dl.DONE: "Finishing",
 }
 
@@ -57,6 +58,8 @@ def parse_args():
     parser.add_argument("-a", "--audio-only", action="store_true", help="download only the audio as MP3")
     parser.add_argument("--with-mp3", action="store_true", help="also save the audio as a separate MP3")
     parser.add_argument("-r", "--max-res", type=int, metavar="P", help="max video height, e.g. 720 or 1080")
+    parser.add_argument("--quicktime", action="store_true",
+                        help="make the video play in QuickTime / on iPhone (H.264 + AAC); may re-encode, which is slow")
     parser.add_argument("--cookies-from-browser", metavar="BROWSER",
                         help="use your login from this browser (firefox, chrome, edge...); Instagram often needs it")
     return parser.parse_args()
@@ -78,6 +81,7 @@ def main():
         result = dl.download(
             url, audio_only=audio_only, output_folder=args.output, on_progress=print_progress,
             with_mp3=with_mp3, max_res=args.max_res, cookies_from_browser=args.cookies_from_browser,
+            quicktime=args.quicktime,
         )
         print("\n\nDone! ♡⸜(˶˃ ᵕ ˂˶)⸝♡ Saved:")
         for path in result.files:

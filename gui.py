@@ -43,6 +43,7 @@ STAGE_TEXT = {
     dl.MERGING: "Склеиваю видео и звук... >_<",
     dl.MP3: "Превращаю в MP3... ✧",
     dl.REMUX: "Упаковываю в MP4... ^^",
+    dl.RECODE: "Перекодирую для QuickTime... это небыстро >_<",
     dl.DONE: "Почти всё... ♡",
 }
 
@@ -139,7 +140,7 @@ class App(ctk.CTk):
     def __init__(self):
         super().__init__(fg_color=BG)
         self.title(f"youtubepyloader {dl.__version__} ♡")
-        self.geometry("600x420")
+        self.geometry("600x440")
         self.resizable(False, False)
 
         self.config_data = load_config()
@@ -222,9 +223,19 @@ class App(ctk.CTk):
         self.quality_menu.set(saved_quality if saved_quality in QUALITIES else next(iter(QUALITIES)))
         self.quality_menu.pack(side="left")
 
+        # Off by default: most players (VLC, browsers, Windows) play VP9/AV1 just fine.
+        self.quicktime_var = ctk.BooleanVar(value=bool(self.config_data.get("quicktime", False)))
+        self.quicktime_box = ctk.CTkCheckBox(
+            options_row, text="для QuickTime / iPhone", variable=self.quicktime_var, font=small_font,
+            text_color=MUTED, fg_color=PINK, hover_color=PINK_HOVER, border_color=PINK,
+            checkmark_color=PINK_TEXT, checkbox_width=20, checkbox_height=20, corner_radius=6,
+            command=self._on_quicktime_change,
+        )
+        self.quicktime_box.pack(side="left", padx=(18, 0))
+
         # Instagram often refuses anonymous downloads, so it can use a browser's login.
-        self.cookies_box = ctk.CTkFrame(options_row, fg_color="transparent")
-        ctk.CTkLabel(self.cookies_box, text="вход через:", text_color=MUTED, font=small_font).pack(side="left", padx=(18, 8))
+        self.cookies_box = ctk.CTkFrame(self, fg_color="transparent")
+        ctk.CTkLabel(self.cookies_box, text="вход через браузер:", text_color=MUTED, font=small_font).pack(side="left", padx=(0, 8))
         self.browser_menu = ctk.CTkOptionMenu(
             self.cookies_box, values=BROWSERS, width=150, command=self._on_browser_change, **menu_style,
         )
@@ -281,7 +292,7 @@ class App(ctk.CTk):
         self.header.configure(text=header)
         self.entry.configure(placeholder_text=placeholder)
         if key == "instagram":
-            self.cookies_box.pack(side="left")
+            self.cookies_box.pack(after=self.quality_menu.master, pady=(10, 0))
         else:
             self.cookies_box.pack_forget()
 
@@ -312,6 +323,10 @@ class App(ctk.CTk):
 
     def _update_folder_label(self):
         self.folder_label.configure(text=f"папка: {short_path(self.output_folder)}")
+
+    def _on_quicktime_change(self):
+        self.config_data["quicktime"] = self.quicktime_var.get()
+        save_config(self.config_data)
 
     def _on_quality_change(self, value):
         self.config_data["quality"] = value
@@ -347,7 +362,7 @@ class App(ctk.CTk):
         state = "disabled" if busy else "normal"
         for button in (self.video_button, self.audio_button):
             button.configure(state=state, fg_color=PINK_DISABLED if busy else PINK)
-        for widget in (self.quality_menu, self.browser_menu):
+        for widget in (self.quality_menu, self.browser_menu, self.quicktime_box):
             widget.configure(state=state)
         if busy:
             self.cancel_button.configure(state="normal")
@@ -370,6 +385,7 @@ class App(ctk.CTk):
         cookies = browser if service == "instagram" and browser != BROWSERS[0] else None
 
         max_res = None if audio_only else QUALITIES[self.quality_menu.get()]
+        quicktime = self.quicktime_var.get()
 
         self._set_busy(True)
         self.set_progress(0)
@@ -377,17 +393,17 @@ class App(ctk.CTk):
 
         self.cancel_event = threading.Event()
         self.worker = threading.Thread(
-            target=self._work, args=(url, audio_only, max_res, cookies, self.cancel_event), daemon=True,
+            target=self._work, args=(url, audio_only, max_res, quicktime, cookies, self.cancel_event), daemon=True,
         )
         self.worker.start()
 
-    def _work(self, url, audio_only, max_res, cookies, cancel_event):
+    def _work(self, url, audio_only, max_res, quicktime, cookies, cancel_event):
         """Runs in a background thread; talks to the window only through the queue."""
         try:
             result = dl.download(
                 url, audio_only=audio_only, output_folder=self.output_folder,
                 on_progress=lambda p: self.events.put(("progress", p)),
-                max_res=max_res, cookies_from_browser=cookies, cancel_event=cancel_event,
+                max_res=max_res, quicktime=quicktime, cookies_from_browser=cookies, cancel_event=cancel_event,
             )
             self.events.put(("done", result))
         except dl.DownloadFailed as e:

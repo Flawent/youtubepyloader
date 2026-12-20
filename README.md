@@ -33,6 +33,8 @@ On Windows you can also just double-click `gui.pyw` (opens without a console).
 - **Скачать видео** saves an MP4, **Скачать аудио** saves an MP3.
 - **качество видео** picks the video quality: the best available, or a limit from 4K down to 360p.
   If a video has nothing at or below the chosen quality, the closest one above is used.
+- **для QuickTime / iPhone** (off by default): makes the video play in QuickTime, on iPhone and
+  in the Photos app, see [QuickTime](#quicktime-and-iphone) below.
 - While downloading, press **✕ отмена** (or Esc) to stop. Half-downloaded files are removed.
 - The bar shows what's happening right now (downloading video, merging, converting to MP3...).
 - At the bottom you can change the download folder or open it. The choice is remembered.
@@ -45,6 +47,18 @@ uses that browser's login, the same way the site does. Nothing is sent anywhere 
 
 Firefox works best. With Chrome or Edge on Windows, close the browser first:
 it locks its login data while running.
+
+## QuickTime and iPhone
+
+YouTube and Instagram often serve video in VP9 or AV1. VLC, browsers and Windows play it,
+but QuickTime and iPhone only play H.264 (and HEVC), so they show a black screen with sound.
+
+Tick **для QuickTime / iPhone** (or use `--quicktime` in the console version) and the app:
+
+- picks H.264 when the site has it (YouTube has it up to 1080p): fast, nothing to re-encode;
+- otherwise re-encodes the video to H.264 with ffmpeg. That's slow for 1440p/4K, so with
+  **лучшее** it takes the best H.264 version instead of re-encoding a 4K one.
+  To really get 1440p or 4K for QuickTime, pick it in **качество видео** and wait a bit.
 
 ## Console version
 
@@ -63,6 +77,7 @@ python ytdownloader.py "https://www.youtube.com/playlist?list=..." -o ~/Music -a
 | `-a`, `--audio-only` | download only the audio, as MP3 |
 | `--with-mp3` | also save the audio as a separate MP3 |
 | `-r`, `--max-res` | maximum video height, e.g. `720` or `1080` |
+| `--quicktime` | make the video play in QuickTime / on iPhone (H.264 + AAC) |
 | `--cookies-from-browser` | use your login from `firefox`, `chrome`, `edge`... |
 
 ## Files
@@ -88,6 +103,7 @@ Half-downloaded files are cleaned up if you cancel, close the window or somethin
   `pip install -U "yt-dlp[default,deno]"`.
 - **"Нет ffmpeg" / "ffmpeg isn't installed"**: install ffmpeg (see above) and reopen the terminal.
 - **Instagram says you need to log in**: see [Instagram](#instagram).
+- **QuickTime plays only the sound**: see [QuickTime and iPhone](#quicktime-and-iphone).
 - **Private videos** can't be downloaded.
 
 have fun UwU

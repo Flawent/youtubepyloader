@@ -6,17 +6,20 @@ raises DownloadFailed with a `kind` the UI can turn into a friendly message.
 """
 
 import glob
+import json
 import os
 import shutil
+import subprocess
 import threading
 from dataclasses import dataclass, field
 from typing import Callable, List, Optional
 from urllib.parse import urlparse
 
 import yt_dlp
+from yt_dlp.postprocessor import FFmpegExtractAudioPP, PostProcessor
 from yt_dlp.utils import DownloadError as YtDlpDownloadError
 
-__version__ = "1.0"
+__version__ = "1.1"
 
 DEFAULT_OUTPUT = os.path.join(os.path.expanduser("~"), "Downloads")
 MP3_QUALITY = "192"  # kbps
@@ -35,15 +38,21 @@ FILE = "file"          # downloading a single file that has both
 MERGING = "merging"    # putting video and audio into one MP4
 MP3 = "mp3"            # converting audio to MP3
 REMUX = "remux"        # repackaging into MP4
+RECODE = "recode"      # re-encoding into H.264 + AAC for QuickTime / iPhone
 DONE = "done"
 
 _PP_STAGES = {"Merger": MERGING, "ExtractAudio": MP3, "VideoRemuxer": REMUX}
 _DOWNLOAD_SHARE = 0.9  # share of each item's progress bar spent downloading; the rest is ffmpeg
 
+# Codecs QuickTime, iPhone and the Photos app play. Anything else (VP9, AV1, Opus) gets re-encoded.
+_QUICKTIME_VIDEO = ("h264", "hevc")
+_QUICKTIME_AUDIO = ("aac", "mp3")
+_HIDE_CONSOLE = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # no black ffmpeg window on Windows
+
 
 @dataclass
 class Progress:
-    percent: float               # 0..100, for the whole job (all playlist items)
+    percent: float               # 0..100 for the whole job; for RECODE, 0..100 of the re-encoding
     stage: str                   # one of the stage constants above
     title: str = ""
     item: int = 1                # playlist position, 1-based
@@ -127,10 +136,11 @@ class _Job:
         self.temp_files = set()
         self.final_files = []
 
-    def emit(self, stage, speed=None, eta=None):
-        overall = (self.item - 1 + min(self.item_fraction, 1.0)) / max(self.items, 1)
+    def emit(self, stage, speed=None, eta=None, percent=None):
+        if percent is None:
+            percent = (self.item - 1 + min(self.item_fraction, 1.0)) / max(self.items, 1) * 100
         self.on_progress(Progress(
-            percent=round(overall * 100, 1), stage=stage, title=self.title,
+            percent=round(percent, 1), stage=stage, title=self.title,
             item=self.item, items=self.items, speed=speed, eta=eta,
         ))
 
@@ -226,6 +236,85 @@ class _Job:
                         pass
 
 
+def _probe(path):
+    """Return (video codec, audio codec, pixel format, duration in seconds) of a file."""
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,codec_name,pix_fmt:format=duration",
+         "-of", "json", path],
+        capture_output=True, text=True, creationflags=_HIDE_CONSOLE,
+    )
+    data = json.loads(out.stdout or "{}")
+    streams = data.get("streams", [])
+    video = next((s for s in streams if s.get("codec_type") == "video"), {})
+    audio = next((s for s in streams if s.get("codec_type") == "audio"), {})
+    try:
+        duration = float(data.get("format", {}).get("duration"))
+    except (TypeError, ValueError):
+        duration = None
+    return video.get("codec_name"), audio.get("codec_name"), video.get("pix_fmt"), duration
+
+
+class QuickTimePP(PostProcessor):
+    """Make the MP4 play in QuickTime and on iPhone: re-encode VP9/AV1 video into H.264
+    and Opus audio into AAC. Tracks that already fit are copied as they are."""
+
+    def __init__(self, job, downloader=None):
+        super().__init__(downloader)
+        self.job = job
+
+    def run(self, info):
+        path = info["filepath"]
+        vcodec, acodec, pix_fmt, duration = _probe(path)
+        video_ok = vcodec is None or (vcodec in _QUICKTIME_VIDEO and pix_fmt in (None, "yuv420p", "yuvj420p"))
+        audio_ok = acodec is None or acodec in _QUICKTIME_AUDIO
+        if video_ok and audio_ok:
+            return [], info
+
+        temp = os.path.splitext(path)[0] + ".quicktime.mp4"
+        command = ["ffmpeg", "-y", "-v", "error", "-nostats", "-progress", "pipe:1", "-i", path, "-map", "0:v:0?", "-map", "0:a:0?"]
+        command += ["-c:v", "copy"] if video_ok else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"]
+        command += ["-c:a", "copy"] if audio_ok else ["-c:a", "aac", "-b:a", "192k"]
+        command += ["-movflags", "+faststart", temp]
+
+        duration = duration or info.get("duration")
+        # Re-encoding can take longer than the download, so the bar shows it from 0 to 100% on its own.
+        self.job.emit(RECODE, percent=0)
+        process = subprocess.Popen(
+            command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, creationflags=_HIDE_CONSOLE,
+        )
+        try:
+            done_seconds, speed = 0.0, None
+            for line in process.stdout:
+                if self.job.cancel_event.is_set():
+                    raise Cancelled()
+                key, _, value = line.strip().partition("=")
+                if key == "out_time_us" and value.isdigit():
+                    done_seconds = int(value) / 1e6
+                elif key == "speed" and value.endswith("x"):
+                    try:
+                        speed = float(value[:-1])
+                    except ValueError:
+                        pass
+                elif key == "progress" and duration:  # ffmpeg ends each report with this line
+                    eta = (duration - done_seconds) / speed if speed else None
+                    self.job.emit(RECODE, eta=eta, percent=min(done_seconds / duration, 1.0) * 100)
+            process.wait()
+            if process.returncode != 0:
+                raise DownloadFailed("ffmpeg", f"ffmpeg failed: {process.stderr.read().strip()[-300:]}")
+        except BaseException as e:
+            process.kill()
+            process.wait()
+            if os.path.exists(temp):
+                os.remove(temp)
+            # Cancelled: also drop the not-yet-compatible MP4 if this job just downloaded it.
+            if isinstance(e, Cancelled) and self.job.temp_files and os.path.exists(path):
+                os.remove(path)
+            raise
+        os.replace(temp, path)
+        self.job.item_fraction = max(self.job.item_fraction, 0.97)
+        return [], info
+
+
 def download(
     url,
     audio_only=False,
@@ -235,6 +324,7 @@ def download(
     max_res=None,
     cookies_from_browser=None,
     cancel_event: Optional[threading.Event] = None,
+    quicktime=False,
 ) -> Result:
     """Download a video (MP4) or its audio (MP3) from any site yt-dlp supports.
 
@@ -243,6 +333,9 @@ def download(
     cookies_from_browser: 'chrome', 'firefox', 'edge'... to use that browser's login
         (Instagram often needs this).
     cancel_event: set it from another thread to stop the download.
+    quicktime: make the video play in QuickTime and on iPhone (H.264 + AAC). Picks H.264
+        when the site has it, otherwise re-encodes, which is slow for high resolutions.
+        With max_res=None ("best") it takes the best H.264 instead of re-encoding 4K.
     """
     url = url.strip()
     if not url:
@@ -254,21 +347,23 @@ def download(
     os.makedirs(output_folder, exist_ok=True)
     job = _Job(on_progress, cancel_event)
 
-    mp3 = {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": MP3_QUALITY}
     if audio_only:
-        format_opts = {"format": "ba/b", "postprocessors": [mp3]}
+        format_opts = {"format": "ba/b"}
     else:
         resolution = f"res:{max_res}" if max_res else "res"
+        if quicktime and not max_res:
+            # "Best" in QuickTime mode: the best H.264 there is, so 4K VP9 isn't re-encoded for ages.
+            format_sort = ["vcodec:h264", resolution, "acodec:aac"]
+        else:
+            # Highest resolution first; at equal resolution prefer the most compatible codecs.
+            format_sort = [resolution, "vcodec:h264", "acodec:aac"]
         format_opts = {
             "format": "bv*+ba/b",
-            # Highest resolution first; at equal resolution prefer the most compatible codecs.
-            "format_sort": [resolution, "vcodec:h264", "acodec:aac"],
+            "format_sort": format_sort,
             "merge_output_format": "mp4",
             "postprocessors": [{"key": "FFmpegVideoRemuxer", "preferedformat": "mp4"}],
+            "keepvideo": with_mp3,  # keep the MP4 when the MP3 is extracted from it
         }
-        if with_mp3:
-            format_opts["postprocessors"].append(mp3)
-            format_opts["keepvideo"] = True
 
     options = {
         # The id keeps names unique: Instagram titles are often just "Video by <user>".
@@ -290,6 +385,12 @@ def download(
     job.emit(LOOKING)
     try:
         with yt_dlp.YoutubeDL(options) as ydl:
+            # Added here rather than in the options, so they run in this order:
+            # QuickTime fix on the finished MP4 first, then the MP3 is taken from it.
+            if quicktime and not audio_only:
+                ydl.add_post_processor(QuickTimePP(job))
+            if audio_only or with_mp3:
+                ydl.add_post_processor(FFmpegExtractAudioPP(ydl, preferredcodec="mp3", preferredquality=MP3_QUALITY))
             ydl.download([url])
     except KeyboardInterrupt:
         job.cleanup()
@@ -303,6 +404,9 @@ def download(
             raise DownloadFailed("cancelled", "Cancelled.")
         message = _clean_message(str(e))
         raise DownloadFailed(_classify(str(e)), message) from e
+    except DownloadFailed:
+        job.cleanup()
+        raise
     except Exception as e:
         job.cleanup()
         raise DownloadFailed(_classify(str(e)), str(e)) from e
