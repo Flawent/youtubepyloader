@@ -16,6 +16,8 @@ from urllib.parse import urlparse
 import yt_dlp
 from yt_dlp.utils import DownloadError as YtDlpDownloadError
 
+__version__ = "1.0"
+
 DEFAULT_OUTPUT = os.path.join(os.path.expanduser("~"), "Downloads")
 MP3_QUALITY = "192"  # kbps
 
@@ -146,13 +148,14 @@ class _Job:
     # yt-dlp hooks ------------------------------------------------------------
 
     def progress_hook(self, d):
+        if d["status"] == "downloading":
+            # Only files we actually download get cleaned up, never ones that already existed.
+            # Remember them before the cancel check, so a cancel right at the start cleans up too.
+            self.temp_files.add(d.get("tmpfilename") or d.get("filename"))
+            self.temp_files.add(d.get("filename"))
         self._check_cancel()
         info = d.get("info_dict") or {}
         self._set_item(info)
-        if d["status"] == "downloading":
-            # Only files we actually download get cleaned up, never ones that already existed.
-            self.temp_files.add(d.get("tmpfilename") or d.get("filename"))
-            self.temp_files.add(d.get("filename"))
 
         vcodec, acodec = info.get("vcodec"), info.get("acodec")
         if vcodec == "none":

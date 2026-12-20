@@ -51,6 +51,7 @@ def print_progress(p):
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Download videos or audio from YouTube, TikTok and Instagram.")
+    parser.add_argument("--version", action="version", version=f"youtubepyloader {dl.__version__}")
     parser.add_argument("url", nargs="?", help="video or playlist link (asked interactively if omitted)")
     parser.add_argument("-o", "--output", default=dl.DEFAULT_OUTPUT, help=f"folder to save to (default: {dl.DEFAULT_OUTPUT})")
     parser.add_argument("-a", "--audio-only", action="store_true", help="download only the audio as MP3")

@@ -31,7 +31,9 @@ On Windows you can also just double-click `gui.pyw` (opens without a console).
 - Pick a tab on top (YouTube / TikTok / Instagram) and paste a link.
   If you paste a link from another service, the right tab opens by itself.
 - **Скачать видео** saves an MP4, **Скачать аудио** saves an MP3.
-- While downloading, the button you pressed turns into **Отменить**.
+- **качество видео** picks the video quality: the best available, or a limit from 4K down to 360p.
+  If a video has nothing at or below the chosen quality, the closest one above is used.
+- While downloading, press **✕ отмена** (or Esc) to stop. Half-downloaded files are removed.
 - The bar shows what's happening right now (downloading video, merging, converting to MP3...).
 - At the bottom you can change the download folder or open it. The choice is remembered.
 

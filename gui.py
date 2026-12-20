@@ -67,6 +67,18 @@ LOGIN_HINT = {
 
 BROWSERS = ["не использовать", "firefox", "chrome", "edge", "brave", "opera", "safari"]
 
+# Video quality menu: label -> maximum height (None = the best there is).
+# If a video has nothing at or below the chosen height, the closest one above is used.
+QUALITIES = {
+    "лучшее ✧": None,
+    "2160p (4K)": 2160,
+    "1440p": 1440,
+    "1080p": 1080,
+    "720p": 720,
+    "480p": 480,
+    "360p": 360,
+}
+
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".youtubepyloader.json")
 
 # On Windows/Linux, Ctrl+V etc. don't work in Tk when a non-Latin layout (e.g. Russian)
@@ -126,7 +138,7 @@ def human_eta(seconds):
 class App(ctk.CTk):
     def __init__(self):
         super().__init__(fg_color=BG)
-        self.title("youtubepyloader ♡")
+        self.title(f"youtubepyloader {dl.__version__} ♡")
         self.geometry("600x420")
         self.resizable(False, False)
 
@@ -188,23 +200,36 @@ class App(ctk.CTk):
             width=200, height=44, corner_radius=22, font=bold, fg_color=PINK, hover_color=PINK_HOVER,
             text_color=PINK_TEXT, text_color_disabled=PINK_TEXT,
         )
-        self.video_button = ctk.CTkButton(button_row, text="Скачать видео ♡", command=lambda: self.on_main_button(False), **style)
+        self.video_button = ctk.CTkButton(button_row, text="Скачать видео ♡", command=lambda: self.start(False), **style)
         self.video_button.pack(side="left", padx=8)
-        self.audio_button = ctk.CTkButton(button_row, text="Скачать аудио ♪", command=lambda: self.on_main_button(True), **style)
+        self.audio_button = ctk.CTkButton(button_row, text="Скачать аудио ♪", command=lambda: self.start(True), **style)
         self.audio_button.pack(side="left", padx=8)
 
-        # Instagram-only: use a browser's login (Instagram often refuses anonymous downloads).
-        self.cookies_row = ctk.CTkFrame(self, fg_color="transparent")
-        ctk.CTkLabel(self.cookies_row, text="вход через браузер:", text_color=MUTED, font=ctk.CTkFont(size=13)).pack(side="left", padx=(0, 8))
+        # Options: video quality (always) and browser login (Instagram tab only).
+        options_row = ctk.CTkFrame(self, fg_color="transparent")
+        options_row.pack(pady=(14, 0))
+        small_font = ctk.CTkFont(size=13)
+        menu_style = dict(
+            height=28, corner_radius=14, fg_color=FIELD, button_color=PINK, button_hover_color=PINK_HOVER,
+            text_color=TEXT, text_color_disabled=MUTED, dropdown_fg_color=FIELD, dropdown_text_color=TEXT,
+            dropdown_hover_color=FIELD_BORDER, font=small_font, dropdown_font=small_font,
+        )
+        ctk.CTkLabel(options_row, text="качество видео:", text_color=MUTED, font=small_font).pack(side="left", padx=(0, 8))
+        self.quality_menu = ctk.CTkOptionMenu(
+            options_row, values=list(QUALITIES), width=130, command=self._on_quality_change, **menu_style,
+        )
+        saved_quality = self.config_data.get("quality")
+        self.quality_menu.set(saved_quality if saved_quality in QUALITIES else next(iter(QUALITIES)))
+        self.quality_menu.pack(side="left")
+
+        # Instagram often refuses anonymous downloads, so it can use a browser's login.
+        self.cookies_box = ctk.CTkFrame(options_row, fg_color="transparent")
+        ctk.CTkLabel(self.cookies_box, text="вход через:", text_color=MUTED, font=small_font).pack(side="left", padx=(18, 8))
         self.browser_menu = ctk.CTkOptionMenu(
-            self.cookies_row, values=BROWSERS, width=170, height=28, corner_radius=14,
-            fg_color=FIELD, button_color=PINK, button_hover_color=PINK_HOVER, text_color=TEXT,
-            dropdown_fg_color=FIELD, dropdown_text_color=TEXT, dropdown_hover_color=FIELD_BORDER,
-            command=self._on_browser_change,
+            self.cookies_box, values=BROWSERS, width=150, command=self._on_browser_change, **menu_style,
         )
         self.browser_menu.set(self.config_data.get("browser") or BROWSERS[0])
         self.browser_menu.pack(side="left")
-        self.spacer = ctk.CTkFrame(self, fg_color="transparent", height=10)
 
         # Status: text, bar with percent, detail line.
         status_area = ctk.CTkFrame(self, fg_color="transparent")
@@ -230,8 +255,18 @@ class App(ctk.CTk):
         self.percent_label = ctk.CTkLabel(bar_row, text="0%", width=52, text_color=PINK, font=bold, anchor="e")
         self.percent_label.pack(side="left")
 
-        self.status_label = ctk.CTkLabel(status_area, text=random.choice(IDLE_TEXT), text_color=TEXT, font=font, anchor="w")
-        self.status_label.pack(side="bottom", fill="x", pady=(0, 6))
+        status_row = ctk.CTkFrame(status_area, fg_color="transparent", height=30)
+        status_row.pack(side="bottom", fill="x", pady=(0, 6))
+        status_row.pack_propagate(False)  # keep the height when the cancel button hides
+        self.status_label = ctk.CTkLabel(status_row, text=random.choice(IDLE_TEXT), text_color=TEXT, font=font, anchor="w")
+        self.status_label.pack(side="left", fill="x", expand=True)
+        # Shown only while downloading.
+        self.cancel_button = ctk.CTkButton(
+            status_row, text="✕ отмена", width=96, height=28, corner_radius=14, font=small_font,
+            fg_color="transparent", hover_color=FIELD, text_color=PINK, border_width=2, border_color=PINK,
+            command=self.cancel,
+        )
+        self.bind("<Escape>", lambda e: self.cancel())
 
     # ---------- tabs and small actions ----------
 
@@ -246,9 +281,9 @@ class App(ctk.CTk):
         self.header.configure(text=header)
         self.entry.configure(placeholder_text=placeholder)
         if key == "instagram":
-            self.cookies_row.pack(after=self.video_button.master, pady=(14, 0))
+            self.cookies_box.pack(side="left")
         else:
-            self.cookies_row.pack_forget()
+            self.cookies_box.pack_forget()
 
     def paste(self):
         try:
@@ -278,6 +313,10 @@ class App(ctk.CTk):
     def _update_folder_label(self):
         self.folder_label.configure(text=f"папка: {short_path(self.output_folder)}")
 
+    def _on_quality_change(self, value):
+        self.config_data["quality"] = value
+        save_config(self.config_data)
+
     def _on_browser_change(self, value):
         self.config_data["browser"] = value
         save_config(self.config_data)
@@ -294,15 +333,30 @@ class App(ctk.CTk):
 
     # ---------- downloading ----------
 
-    def on_main_button(self, audio_only):
-        if self.worker and self.worker.is_alive():
+    def busy(self):
+        return self.worker is not None and self.worker.is_alive()
+
+    def cancel(self):
+        if self.busy() and not self.cancel_event.is_set():
             self.cancel_event.set()
+            self.cancel_button.configure(state="disabled")
             self.set_status("Отменяю... >_<")
+
+    def _set_busy(self, busy):
+        """Lock the buttons and menus while downloading and show the cancel button."""
+        state = "disabled" if busy else "normal"
+        for button in (self.video_button, self.audio_button):
+            button.configure(state=state, fg_color=PINK_DISABLED if busy else PINK)
+        for widget in (self.quality_menu, self.browser_menu):
+            widget.configure(state=state)
+        if busy:
+            self.cancel_button.configure(state="normal")
+            self.cancel_button.pack(side="right")
         else:
-            self.start(audio_only)
+            self.cancel_button.pack_forget()
 
     def start(self, audio_only):
-        if self.worker and self.worker.is_alive():
+        if self.busy():
             return
         url = self.entry.get().strip()
         if not url:
@@ -315,25 +369,25 @@ class App(ctk.CTk):
         browser = self.browser_menu.get()
         cookies = browser if service == "instagram" and browser != BROWSERS[0] else None
 
-        pressed, other = (self.audio_button, self.video_button) if audio_only else (self.video_button, self.audio_button)
-        pressed.configure(text="Отменить ✕")
-        other.configure(state="disabled", fg_color=PINK_DISABLED)
+        max_res = None if audio_only else QUALITIES[self.quality_menu.get()]
+
+        self._set_busy(True)
         self.set_progress(0)
         self.set_status(STAGE_TEXT[dl.LOOKING])
 
         self.cancel_event = threading.Event()
         self.worker = threading.Thread(
-            target=self._work, args=(url, audio_only, cookies, self.cancel_event), daemon=True,
+            target=self._work, args=(url, audio_only, max_res, cookies, self.cancel_event), daemon=True,
         )
         self.worker.start()
 
-    def _work(self, url, audio_only, cookies, cancel_event):
+    def _work(self, url, audio_only, max_res, cookies, cancel_event):
         """Runs in a background thread; talks to the window only through the queue."""
         try:
             result = dl.download(
                 url, audio_only=audio_only, output_folder=self.output_folder,
                 on_progress=lambda p: self.events.put(("progress", p)),
-                cookies_from_browser=cookies, cancel_event=cancel_event,
+                max_res=max_res, cookies_from_browser=cookies, cancel_event=cancel_event,
             )
             self.events.put(("done", result))
         except dl.DownloadFailed as e:
@@ -380,11 +434,10 @@ class App(ctk.CTk):
         self.set_status(ERROR_TEXT.get(error.kind, ERROR_TEXT["other"]), ERROR, detail)
 
     def _reset_buttons(self):
-        self.video_button.configure(text="Скачать видео ♡", state="normal", fg_color=PINK)
-        self.audio_button.configure(text="Скачать аудио ♪", state="normal", fg_color=PINK)
+        self._set_busy(False)
 
     def _on_close(self):
-        if self.worker and self.worker.is_alive():
+        if self.busy():
             # Stop the download first so half-finished files get cleaned up.
             self.closing = True
             self.cancel_event.set()
