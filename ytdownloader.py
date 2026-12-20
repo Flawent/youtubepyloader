@@ -1,108 +1,101 @@
-from pytubefix import YouTube
-from pytubefix.cli import on_progress
+"""Console version of the downloader (the window version is gui.py).
+
+Run without arguments for interactive mode, or pass a link and options:
+
+    python ytdownloader.py https://youtu.be/... --audio-only
+    python ytdownloader.py https://www.tiktok.com/@user/video/... --with-mp3
+    python ytdownloader.py https://www.instagram.com/reel/... --cookies-from-browser firefox
+"""
+
+import argparse
 import sys
-import os
-import ffmpeg
 
-#finding the download folder
-output_folder = os.path.join(os.path.expanduser("~"), "Downloads")
+import downloader as dl
 
-try:
-     #making paths of temps for the ffmpeg
-     video_path = os.path.join(output_folder, "temp_video.mp4")
-     audio_path = os.path.join(output_folder, "temp_audio.mp4")
+STAGE_TEXT = {
+    dl.LOOKING: "Looking for the video...",
+    dl.VIDEO: "Downloading video",
+    dl.AUDIO: "Downloading audio",
+    dl.FILE: "Downloading",
+    dl.MERGING: "Merging video and audio",
+    dl.MP3: "Converting to MP3",
+    dl.REMUX: "Packing into MP4",
+    dl.DONE: "Finishing",
+}
 
-     #asking user youtube link to be inserted
-     link = input("Insert your YouTube link: ")
-     yt = YouTube(link, on_progress_callback=on_progress)
-     print("")
+HINTS = {
+    "ffmpeg": "Get ffmpeg from https://ffmpeg.org/download.html and make sure it's in PATH.",
+    "login": "Try --cookies-from-browser firefox (or chrome, edge...) with a browser where you're logged in.",
+}
 
-     #making finalpaths of files for the ffmpeg
-     finalvideo_path = os.path.join(output_folder, yt.title + ".mp4")
-     finalaudio_path = os.path.join(output_folder, yt.title + ".mp3")
 
-     #streams options
-     videostream = yt.streams.filter(adaptive=True, file_extension="mp4", only_video=True).order_by("resolution").desc().first()
-     audiostream = yt.streams.filter(adaptive=True, file_extension="mp4", only_audio=True).order_by("abr").desc().first() 
-     
-     #asking user about only audio
-     only_audio = input("Download only audio? y/n: ")
-     print("")
-     if only_audio == "y":
-         audiostream.download(output_folder, yt.title + ".mp4")
-         print("Decoding the audio for working in any program... ")
-         print("")
-         ffmpeg.output(
-          ffmpeg.input(finalaudio_path),
-          finalaudio_path,
-          acodec='aac',
-          strict='experimental'
-          ).run
-         print(f"Here your audio twin!! :P Saved as: {yt.title}.mp4")
-         input("Press Enter to exit...")
-         sys.exit()
-     elif only_audio == "n":
-          print("Proceeding then...")
-         
-     print("Video title: " + yt.title)
-     print("")
+def ask_yes_no(question):
+    """Keep asking until the user answers y or n (any case, 'yes'/'no' work too)."""
+    while True:
+        answer = input(f"{question} y/n: ").strip().lower()
+        if answer in ("y", "yes"):
+            return True
+        if answer in ("n", "no"):
+            return False
+        print("Type 'y' or 'n', pls!")
 
-     #downloading video and audio stream to merge later
 
-     #video
-     print("Downloading video stream now...")
-     videostream.download(output_folder, filename = "temp_video.mp4")
-     print("Downloaded this video stream! >o< ")
-     print("")
+def print_progress(p):
+    width = 30
+    filled = int(width * p.percent / 100)
+    bar = "#" * filled + "-" * (width - filled)
+    item = f" ({p.item}/{p.items})" if p.items > 1 else ""
+    text = f"{STAGE_TEXT.get(p.stage, '')}{item}"
+    print(f"\r[{bar}] {p.percent:5.1f}%  {text:<35}", end="", flush=True)
 
-     #audio
-     print("Downloading audio stream now...")
-     audiostream.download(output_folder, filename = "temp_audio.mp4")
-     print("Downloaded this audio stream too! >o< ")
-     print("")
 
-     print("Merging now...")
-     print("")
-     
-     #actually don't really even sure how this merging shit works ▼▼▼?? chatgpt ahh programming 
-     ffmpeg.output(ffmpeg.input(video_path),
-     ffmpeg.input(audio_path),
-     finalvideo_path,
-     vcodec='libx264',
-     acodec='aac',
-     strict='experimental'
-     ).run(overwrite_output=True, quiet=True)
-     
-     print(f"Done! ♡⸜(˶˃ ᵕ ˂˶)⸝♡. Saved as: {yt.title}.mp4")
-     print("")
+def parse_args():
+    parser = argparse.ArgumentParser(description="Download videos or audio from YouTube, TikTok and Instagram.")
+    parser.add_argument("--version", action="version", version=f"youtubepyloader {dl.__version__}")
+    parser.add_argument("url", nargs="?", help="video or playlist link (asked interactively if omitted)")
+    parser.add_argument("-o", "--output", default=dl.DEFAULT_OUTPUT, help=f"folder to save to (default: {dl.DEFAULT_OUTPUT})")
+    parser.add_argument("-a", "--audio-only", action="store_true", help="download only the audio as MP3")
+    parser.add_argument("--with-mp3", action="store_true", help="also save the audio as a separate MP3")
+    parser.add_argument("-r", "--max-res", type=int, metavar="P", help="max video height, e.g. 720 or 1080")
+    parser.add_argument("--cookies-from-browser", metavar="BROWSER",
+                        help="use your login from this browser (firefox, chrome, edge...); Instagram often needs it")
+    return parser.parse_args()
 
-     #asking user if he wants to keep the audio
-     audio_request = input("Want to have audio separately too? y/n: ")
-     if audio_request == "y":
-          print(f"Here you go twin!! >~<. Saved as: {yt.title}.mp3")
-          os.remove(video_path)
-          os.rename(src = audio_path, dst = finalaudio_path)
-          input("Press Enter to exit...")
-          sys.exit()
-     elif audio_request == "n":
-          print("Gotcha!")
-          print("Now removing temp files...")
-          os.remove(video_path)
-          os.remove(audio_path)
-          input("Press Enter to exit...")
-          sys.exit()
-     else:
-          print("I didn't quite understood you... Type 'y' or 'n' next time, pls!")
-          input("Press Enter to exit...")
-          os.remove(video_path)
-          os.remove(audio_path)
-          sys.exit()     
 
-#exception handling!!
-except Exception as e:
-     print(f"An error occurred. :( {e}")
-     if os.path.exists(video_path):
-          os.remove(video_path)
-     if os.path.exists(audio_path):
-          os.remove(audio_path)
-     input("Press Enter to exit...")
+def main():
+    args = parse_args()
+    interactive = args.url is None
+    code = 0
+    try:
+        url, audio_only, with_mp3 = args.url, args.audio_only, args.with_mp3
+        if interactive:
+            url = input("Insert your YouTube / TikTok / Instagram link: ").strip()
+            audio_only = ask_yes_no("Download only audio?")
+            if not audio_only:
+                with_mp3 = ask_yes_no("Want to have audio separately as MP3 too?")
+            print()
+
+        result = dl.download(
+            url, audio_only=audio_only, output_folder=args.output, on_progress=print_progress,
+            with_mp3=with_mp3, max_res=args.max_res, cookies_from_browser=args.cookies_from_browser,
+        )
+        print("\n\nDone! ♡⸜(˶˃ ᵕ ˂˶)⸝♡ Saved:")
+        for path in result.files:
+            print(f"  {path}")
+    except KeyboardInterrupt:
+        print("\nCancelled.")
+        return 130
+    except dl.DownloadFailed as e:
+        print(f"\n\nAn error occurred. :( {e}")
+        if e.kind in HINTS:
+            print(HINTS[e.kind])
+        code = 1
+
+    if interactive:
+        # Keep the window open when the script was started by double-click.
+        input("\nPress Enter to exit...")
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())
