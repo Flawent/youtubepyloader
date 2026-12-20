@@ -1,5 +1,6 @@
-# YouTube changes often and breaks pytubefix; if downloads stop working, upgrade it:
-#   pip install -U pytubefix
-pytubefix>=11.4
-# NOTE: the package is "ffmpeg-python", NOT "ffmpeg" (that one is a different, broken package).
-ffmpeg-python==0.2.0
+# yt-dlp does all the downloading (YouTube, TikTok, Instagram...).
+# Sites change often; if downloads stop working, update it:  pip install -U yt-dlp
+# [deno] installs the JavaScript runtime YouTube now requires; no separate install needed.
+yt-dlp[default,deno]>=2026.12.12
+# The window (gui.py)
+customtkinter>=5.2
