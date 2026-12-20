@@ -1,0 +1,5 @@
+# YouTube changes often and breaks pytubefix; if downloads stop working, upgrade it:
+#   pip install -U pytubefix
+pytubefix>=11.4
+# NOTE: the package is "ffmpeg-python", NOT "ffmpeg" (that one is a different, broken package).
+ffmpeg-python==0.2.0
