@@ -80,6 +80,11 @@ python ytdownloader.py "https://www.youtube.com/playlist?list=..." -o ~/Music -a
 | `--quicktime` | make the video play in QuickTime / on iPhone (H.264 + AAC) |
 | `--cookies-from-browser` | use your login from `firefox`, `chrome`, `edge`... |
 
+## iPhone app
+
+There's an iPhone version in [`ios/`](ios/README.md): the same features plus a re-sign timer,
+built in Xcode and installed with Xcode or Sideloadly. It's still being put together.
+
 ## Files
 
 Files are named `title [id].mp4` (or `.mp3`). The id keeps names unique: Instagram
