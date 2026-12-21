@@ -5,8 +5,8 @@ video or audio, a quality menu, a cancel button, the pink progress bar, and a ti
 when the app needs re-signing. No ads, no subscriptions. It's meant to be installed with
 Xcode or Sideloadly, not from the App Store.
 
-> **Status:** the Python engine and the C bridge are tested on a computer; the Swift part
-> hasn't been built yet. Expect a few small fixes on the first Xcode build.
+> **Status:** builds in Xcode 27; the Python engine and the C bridge are tested on a computer.
+> Not tried on a phone yet.
 
 ## How it works
 
@@ -44,6 +44,7 @@ SwiftUI screen ─▶ DownloadManager ─▶ PythonEngine (own thread) ─▶ C 
 | `YouTubePyLoader/InstagramSession.swift` | Instagram login |
 | `project.yml` | The Xcode project, for XcodeGen |
 | `scripts/setup.sh` | Downloads Python for iOS and yt-dlp, generates the project |
+| `scripts/build_ipa.sh` | Builds an unsigned `.ipa` for Sideloadly |
 
 ## Build it (on a Mac)
 
@@ -70,16 +71,17 @@ Then in Xcode:
    The first time, on the phone: Settings › General › VPN & Device Management › trust your
    Apple ID; and Settings › Privacy & Security › **Developer Mode** › on.
 
-### With Sideloadly instead
+### With Sideloadly instead (no Team setup in Xcode)
 
-1. In Xcode: **Product › Archive**, then **Distribute App › Custom › Development** (or
-   build for "Any iOS Device" and take `YouTubePyLoader.app` from the Products folder).
-2. Make an `.ipa`: put `YouTubePyLoader.app` into a folder named `Payload`, zip it, and
-   rename the zip to `pyloader.ipa`.
-3. Drop the `.ipa` into Sideloadly and install it with your Apple ID.
+```bash
+ios/scripts/build_ipa.sh
+```
+
+It builds an unsigned `ios/build/pyloader.ipa`. Drop it into Sideloadly and install it with
+your Apple ID: Sideloadly signs it.
 
 To update yt-dlp later (when YouTube changes something), run `ios/scripts/setup.sh` again and
-rebuild. `ios/scripts/setup.sh --fresh` also downloads Python again.
+rebuild. The icon is drawn by `ios/scripts/make_icon.py`. `ios/scripts/setup.sh --fresh` also downloads Python again.
 
 ## The re-sign timer
 

@@ -70,6 +70,9 @@ targets:
         basedOnDependencyAnalysis: false
         script: |
           set -e
+          # Built without signing (for Sideloadly, which signs everything itself)? Sign the
+          # Python modules ad hoc so the build doesn't stop; Sideloadly re-signs them.
+          if [ -z "$EXPANDED_CODE_SIGN_IDENTITY" ]; then export EXPANDED_CODE_SIGN_IDENTITY="-"; fi
           source "$PROJECT_DIR/Python.xcframework/build/utils.sh"
           install_python Python.xcframework app
           if [ "$EFFECTIVE_PLATFORM_NAME" = "-iphonesimulator" ]; then

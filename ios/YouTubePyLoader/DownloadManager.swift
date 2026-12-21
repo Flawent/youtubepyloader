@@ -101,8 +101,8 @@ final class DownloadManager: ObservableObject {
         }
 
         acceptsEvents = true
-        let answer = await PythonEngine.shared.run(job: job) { json in
-            Task { @MainActor [weak self] in self?.apply(event: json) }
+        let answer = await PythonEngine.shared.run(job: job) { [weak self] json in
+            Task { @MainActor in self?.apply(event: json) }
         }
         acceptsEvents = false
 
@@ -143,8 +143,8 @@ final class DownloadManager: ObservableObject {
         let part = { (kind: String) in item.parts.first { $0.kind == kind }.map { URL(fileURLWithPath: $0.path) } }
         let video = part("video"), audio = part("audio"), both = part("both")
         let counter = total > 1 ? " (\(number)/\(total))" : ""
-        let progress: (Double) -> Void = { fraction in
-            Task { @MainActor [weak self] in
+        let progress: (Double) -> Void = { [weak self] fraction in
+            Task { @MainActor in
                 guard let self, self.isBusy, !self.cancelRequested else { return }
                 self.percent = max(self.percent, min(fraction, 1) * 100)
             }

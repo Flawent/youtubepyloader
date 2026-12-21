@@ -14,3 +14,4 @@ ios/YouTubePyLoader/Info.plist
 xcuserdata/
 DerivedData/
 .DS_Store
+ios/build/
