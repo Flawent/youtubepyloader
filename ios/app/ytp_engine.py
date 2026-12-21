@@ -207,6 +207,9 @@ def _download(job, emit, should_cancel):
                     outtmpl=os.path.join(work_dir, f"{number:03d}-{index}.%(ext)s"),
                 )
                 with yt_dlp.YoutubeDL(options) as ydl:
+                    # Same cookies as the extraction: TikTok sets some while the page is read
+                    # and answers 403 to a download without them.
+                    ydl.cookiejar = chooser.cookiejar
                     ydl.process_ie_result(copy.deepcopy(raw), download=True)
                 if not finished:
                     raise Failed("other", "Nothing was downloaded.")
