@@ -33,21 +33,24 @@ targets:
     info:
       path: YouTubePyLoader/Info.plist
       properties:
-        CFBundleDisplayName: pyloader
+        CFBundleDisplayName: myawloader
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen:
           UIColorName: LaunchBackground   # black, no white flash on start
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIRequiresFullScreen: true
-        # Files app: "On My iPhone › pyloader" shows the downloaded files.
+        # Files app: "On My iPhone › myawloader" shows the downloaded files.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         NSPhotoLibraryAddUsageDescription: "Чтобы сохранять скачанные видео в Фото ^^"
         CFBundleURLTypes:
-          - CFBundleURLName: pyloader
-            CFBundleURLSchemes: [pyloader]
+          - CFBundleURLName: myawloader
+            CFBundleURLSchemes: [myawloader, pyloader]   # pyloader:// still works for old shortcuts
         ITSAppUsesNonExemptEncryption: false
+        # iOS 26+: downloads keep going in the background (ContinuedTask.swift).
+        BGTaskSchedulerPermittedIdentifiers: ["$(PRODUCT_BUNDLE_IDENTIFIER).download.*"]
+        UIBackgroundModes: [processing]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.pyloader.app

@@ -102,7 +102,7 @@ static char *result_as_string(PyObject *result) {
     return text ? copy_string(text) : NULL;
 }
 
-char *ytp_run_job(const char *job_json, ytp_emit_fn emit, ytp_cancel_fn should_cancel) {
+char *ytp_call(const char *function, const char *json, ytp_emit_fn emit, ytp_cancel_fn should_cancel) {
     if (!initialized) return error_json("Python is not initialized");
 
     PyGILState_STATE gil = PyGILState_Ensure();
@@ -111,7 +111,7 @@ char *ytp_run_job(const char *job_json, ytp_emit_fn emit, ytp_cancel_fn should_c
     PyObject *module = PyImport_ImportModule("ytp_engine");
     if (module) {
         PyObject *result = PyObject_CallMethod(
-            module, "run", "sKK", job_json,
+            module, function, "sKK", json,
             (unsigned long long)(uintptr_t)emit, (unsigned long long)(uintptr_t)should_cancel);
         answer = result_as_string(result);
         Py_XDECREF(result);
@@ -122,25 +122,6 @@ char *ytp_run_job(const char *job_json, ytp_emit_fn emit, ytp_cancel_fn should_c
         answer = error_json("The download engine crashed, see the Xcode console");
     }
 
-    PyGILState_Release(gil);
-    return answer;
-}
-
-char *ytp_engine_version(void) {
-    if (!initialized) return copy_string("?");
-    PyGILState_STATE gil = PyGILState_Ensure();
-    char *answer = NULL;
-    PyObject *module = PyImport_ImportModule("ytp_engine");
-    if (module) {
-        PyObject *result = PyObject_CallMethod(module, "version", NULL);
-        answer = result_as_string(result);
-        Py_XDECREF(result);
-        Py_DECREF(module);
-    }
-    if (!answer) {
-        PyErr_Clear();
-        answer = copy_string("?");
-    }
     PyGILState_Release(gil);
     return answer;
 }

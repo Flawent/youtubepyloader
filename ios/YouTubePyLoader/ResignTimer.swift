@@ -34,20 +34,25 @@ enum Signing {
     /// Remind a day and a few hours before the app stops opening. Rescheduled on every launch,
     /// so after re-signing the reminders follow the new date.
     static func scheduleReminders() {
-        guard let info else { return }
+        let words = Words.current
         let center = UNUserNotificationCenter.current()
+        guard let info else {
+            // Still ask, so "done" notifications work for downloads finished in the background.
+            center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
+            return
+        }
         center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
             guard granted else { return }
             let reminders: [(id: String, before: TimeInterval, body: String)] = [
-                ("resign-1d", 86_400, "Завтра приложение перестанет открываться. Переподпиши его в Sideloadly ^^"),
-                ("resign-3h", 3 * 3_600, "Осталось 3 часа до конца подписи! Переподпиши приложение >_<"),
+                ("resign-1d", 86_400, words.resignTomorrow),
+                ("resign-3h", 3 * 3_600, words.resignSoon),
             ]
             center.removePendingNotificationRequests(withIdentifiers: reminders.map(\.id))
             for reminder in reminders {
                 let wait = info.expires.addingTimeInterval(-reminder.before).timeIntervalSinceNow
                 guard wait > 60 else { continue }
                 let content = UNMutableNotificationContent()
-                content.title = "Пора переподписать ♡"
+                content.title = words.resignTitle
                 content.body = reminder.body
                 content.sound = .default
                 let trigger = UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false)
@@ -59,33 +64,21 @@ enum Signing {
 
 /// "переподпись через 5 д 3 ч", updated every minute; turns pink-red on the last day.
 struct ResignTimerView: View {
+    @AppStorage("kawaii") private var kawaii = true
+
     var body: some View {
+        let words = Words(kawaii: kawaii)
         TimelineView(.periodic(from: .now, by: 60)) { context in
             if let info = Signing.info {
                 let left = info.expires.timeIntervalSince(context.date)
-                Text(Self.label(left, info: info))
+                Text(words.resignTimer(left: left, expires: info.expires))
                     .foregroundStyle(left < 86_400 ? Theme.error : Theme.muted)
             } else {
-                Text("срок подписи неизвестен (симулятор?)")
+                Text(words.unknownSigning)
                     .foregroundStyle(Theme.muted)
             }
         }
         .font(Theme.font(12))
-    }
-
-    static func label(_ left: TimeInterval, info: SigningInfo) -> String {
-        if left <= 0 { return "подпись истекла, переподпиши приложение >_<" }
-        let minutes = Int(left) / 60
-        let days = minutes / 1_440, hours = minutes % 1_440 / 60, mins = minutes % 60
-        let time: String
-        if days > 0 {
-            time = "\(days) д \(hours) ч"
-        } else if hours > 0 {
-            time = "\(hours) ч \(mins) мин"
-        } else {
-            time = "\(mins) мин"
-        }
-        let date = info.expires.formatted(.dateTime.day().month(.abbreviated).hour().minute())
-        return left < 86_400 ? "переподпиши сегодня! осталось \(time) >_<" : "переподпись через \(time) (\(date)) ♡"
+        .animation(.easeOut(duration: 0.2), value: kawaii)
     }
 }

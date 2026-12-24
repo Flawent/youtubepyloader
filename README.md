@@ -1,6 +1,7 @@
-# youtubepyloader
+# myawloader
 
-A small downloader for **YouTube, TikTok and Instagram** with a cute pink window ^^
+**myawloader** (formerly youtubepyloader) is a small downloader for **YouTube, TikTok and Instagram**
+with a cute pink window ^^
 Paste a link, press a button, and get the video (MP4, best quality, with sound)
 or just the audio (MP3). There's a console version too.
 
@@ -38,6 +39,11 @@ On Windows you can also just double-click `gui.pyw` (opens without a console).
 - While downloading, press **✕ отмена** (or Esc) to stop. Half-downloaded files are removed.
 - The bar shows what's happening right now (downloading video, merging, converting to MP3...).
 - At the bottom you can change the download folder or open it. The choice is remembered.
+- The **UwU** switch in the top-right corner turns the cute texts (^^, UwU, ♡ and friends)
+  into plain ones and back. It's remembered too.
+
+Settings are saved in `~/.myawloader.json`. Settings from before the rename
+(`~/.youtubepyloader.json`) are picked up automatically.
 
 ### Instagram
 
@@ -79,11 +85,13 @@ python ytdownloader.py "https://www.youtube.com/playlist?list=..." -o ~/Music -a
 | `-r`, `--max-res` | maximum video height, e.g. `720` or `1080` |
 | `--quicktime` | make the video play in QuickTime / on iPhone (H.264 + AAC) |
 | `--cookies-from-browser` | use your login from `firefox`, `chrome`, `edge`... |
+| `--plain` | plain messages, without emoticons |
 
 ## iPhone app
 
 There's an iPhone version in [`ios/`](ios/README.md): the same features plus a re-sign timer,
-built in Xcode and installed with Xcode or Sideloadly. It's still being put together.
+a link preview, a "Мои файлы" tab, background downloads (iOS 26+) and a button that updates
+yt-dlp on the phone. It's built on a Mac and installed with Xcode or Sideloadly.
 
 ## Files
 
@@ -100,6 +108,7 @@ Half-downloaded files are cleaned up if you cancel, close the window or somethin
 
 - `downloader.py`: the download engine, shared by both versions
 - `gui.py` / `gui.pyw`: the window
+- `texts.py`: everything the window says, in the cute and the plain style
 - `ytdownloader.py`: the console version
 
 ## Troubleshooting

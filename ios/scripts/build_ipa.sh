@@ -1,7 +1,7 @@
 #!/bin/bash
-# Builds an unsigned pyloader.ipa for Sideloadly (Sideloadly signs it with your Apple ID):
+# Builds an unsigned myawloader.ipa for Sideloadly (Sideloadly signs it with your Apple ID):
 #
-#   ios/scripts/build_ipa.sh          -> ios/build/pyloader.ipa
+#   ios/scripts/build_ipa.sh          -> ios/build/myawloader.ipa
 #
 # Run ios/scripts/setup.sh once before this.
 set -euo pipefail
@@ -17,9 +17,9 @@ xcodebuild -project YouTubePyLoader.xcodeproj -scheme YouTubePyLoader -configura
     -destination 'generic/platform=iOS' -derivedDataPath build/dd \
     CODE_SIGNING_ALLOWED=NO -quiet build
 
-rm -rf build/ipa build/pyloader.ipa
+rm -rf build/ipa build/myawloader.ipa
 mkdir -p build/ipa/Payload
 cp -R build/dd/Build/Products/Release-iphoneos/YouTubePyLoader.app build/ipa/Payload/
-(cd build/ipa && zip -qry ../pyloader.ipa Payload)
+(cd build/ipa && zip -qry ../myawloader.ipa Payload)
 rm -rf build/ipa
-echo "♡ Done: $IOS_DIR/build/pyloader.ipa  — drop it into Sideloadly ^^"
+echo "♡ Done: $IOS_DIR/build/myawloader.ipa  — drop it into Sideloadly ^^"

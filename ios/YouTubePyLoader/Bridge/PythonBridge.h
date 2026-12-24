@@ -15,12 +15,10 @@ typedef int (*ytp_cancel_fn)(void);
 int ytp_initialize(const char *python_home, const char *app_path, const char *packages_path,
                    char **error_message);
 
-// Run ytp_engine.run(job_json) and return its JSON answer (free it with ytp_free).
-// Blocks until the download finishes; call it from a background thread.
-char *ytp_run_job(const char *job_json, ytp_emit_fn emit, ytp_cancel_fn should_cancel);
-
-// yt-dlp's version, for the about line (free it with ytp_free).
-char *ytp_engine_version(void);
+// Call ytp_engine.<function>(json, emit, should_cancel) (run, probe, update or about)
+// and return its JSON answer (free it with ytp_free). Blocks until it finishes;
+// call it from a background thread.
+char *ytp_call(const char *function, const char *json, ytp_emit_fn emit, ytp_cancel_fn should_cancel);
 
 void ytp_free(char *pointer);
 

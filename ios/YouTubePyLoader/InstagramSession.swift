@@ -55,12 +55,13 @@ final class InstagramSession: ObservableObject {
 struct InstagramLoginView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var session = InstagramSession.shared
+    @AppStorage("kawaii") private var kawaii = true
 
     var body: some View {
         NavigationStack {
             LoginWebView(url: URL(string: "https://www.instagram.com/accounts/login/")!)
                 .ignoresSafeArea(edges: .bottom)
-                .navigationTitle("Вход в Instagram ✧")
+                .navigationTitle(Words(kawaii: kawaii).loginTitle)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {

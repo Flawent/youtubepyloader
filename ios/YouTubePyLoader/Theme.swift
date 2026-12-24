@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Colors and cute texts, the same as the desktop window (gui.py).
+/// Colors and fonts, the same as the desktop window (gui.py).
 enum Theme {
     static let background = Color.black
     static let field = Color(hex: 0x151515)
@@ -42,22 +42,6 @@ enum Service: String, CaseIterable, Identifiable {
         }
     }
 
-    var header: String {
-        switch self {
-        case .youtube: return "YouTube ^^"
-        case .tiktok: return "TikTok OwO"
-        case .instagram: return "Instagram ✧"
-        }
-    }
-
-    var placeholder: String {
-        switch self {
-        case .youtube: return "вставь ссылку на YouTube UwU"
-        case .tiktok: return "вставь ссылку на TikTok ^^"
-        case .instagram: return "вставь ссылку на Instagram UwU"
-        }
-    }
-
     private var domains: [String] {
         switch self {
         case .youtube: return ["youtube.com", "youtu.be"]
@@ -84,39 +68,132 @@ enum Quality: Int, CaseIterable, Identifiable {
 
     var id: Int { rawValue }
     var maxHeight: Int? { self == .best ? nil : rawValue }
-    var label: String { self == .best ? "лучшее ✧" : "\(rawValue)p" }
+    /// The key of this choice in the engine's probe answer.
+    var probeKey: String { String(rawValue) }
 }
 
-enum Kawaii {
-    static func stage(_ stage: String) -> String {
+/// What the status line says, kept as meaning rather than text, so flipping the kawaii
+/// switch changes what's already on screen too.
+enum Status: Equatable {
+    case idle(Int)                       // a random greeting
+    case needLink
+    case stage(String, counter: String)  // an engine stage ("video", "merging", ...) and "(2/3)"
+    case cancelling
+    case done(Int)                       // a random "done" text
+    case failed(String)                  // an error kind from the engine
+
+    var isError: Bool {
+        switch self {
+        case .needLink: return true
+        case .failed(let kind): return kind != "cancelled"
+        default: return false
+        }
+    }
+}
+
+/// Every text on screen, in two styles: cute (^^, UwU) and plain. The switch in the corner
+/// picks one; it's saved as "kawaii" in the settings.
+struct Words {
+    let kawaii: Bool
+
+    static var current: Words { Words(kawaii: UserDefaults.standard.object(forKey: "kawaii") as? Bool ?? true) }
+
+    private func pick(_ cute: String, _ plain: String) -> String { kawaii ? cute : plain }
+
+    // MARK: Main screen
+
+    func header(_ service: Service) -> String {
+        guard kawaii else { return service.label }
+        switch service {
+        case .youtube: return "YouTube ^^"
+        case .tiktok: return "TikTok OwO"
+        case .instagram: return "Instagram ✧"
+        }
+    }
+
+    func placeholder(_ service: Service) -> String {
+        guard kawaii else { return "Ссылка на \(service.label)" }
+        return "вставь ссылку на \(service.label) " + (service == .tiktok ? "^^" : "UwU")
+    }
+
+    var downloadAudio: String { pick("скачать аудио ♪", "Скачать аудио") }
+    var downloadVideo: String { pick("скачать видео ▶", "Скачать видео") }
+    var qualityTitle: String { pick("качество видео", "Качество видео") }
+    var saveToPhotos: String { pick("сохранять видео в Фото", "Сохранять видео в Фото") }
+    var cancel: String { pick("✕ отмена", "Отмена") }
+    var share: String { pick("поделиться / сохранить", "Поделиться") }
+    var tabDownload: String { pick("Скачать ♡", "Скачать") }
+    var tabLibrary: String { pick("Мои файлы ✧", "Мои файлы") }
+    var filesHint: String { pick("файлы: Файлы › На iPhone › myawloader ›", "Файлы › На iPhone › myawloader") }
+    var kawaiiSwitch: String { "UwU" }
+    var plainSwitch: String { "Aa" }
+
+    func qualityLabel(_ quality: Quality) -> String {
+        quality == .best ? pick("лучшее ✧", "Лучшее") : "\(quality.rawValue)p"
+    }
+
+    // MARK: Instagram
+
+    var instagramLoggedIn: String { pick("вход в Instagram выполнен ✓", "Вход в Instagram выполнен") }
+    var instagramLoggedOut: String { pick("без входа часть видео недоступна", "Без входа часть видео недоступна") }
+    var logIn: String { pick("войти ✧", "Войти") }
+    var logOut: String { pick("выйти", "Выйти") }
+    var loginTitle: String { pick("Вход в Instagram ✧", "Вход в Instagram") }
+    var loginCancel: String { "Отмена" }
+    var loginDone: String { "Готово" }
+
+    // MARK: Status line
+
+    static let doneCount = 4
+    static let idleCount = 3
+
+    func status(_ status: Status) -> String {
+        switch status {
+        case .idle(let index):
+            let cute = ["Вставь ссылку и жми кнопку ^^", "Жду ссылочку~ UwU", "Что качаем сегодня? OwO"]
+            return pick(cute[index % cute.count], "Вставь ссылку и нажми кнопку")
+        case .needLink:
+            return pick("Сначала вставь ссылку >_<", "Сначала вставь ссылку")
+        case .stage(let stage, let counter):
+            return self.stage(stage) + counter
+        case .cancelling:
+            return pick("Отменяю... >_<", "Отменяю...")
+        case .done(let index):
+            let cute = ["Готово! ♡ UwU", "Ня! Всё скачалось ^^", "Ура, готово! (≧◡≦) ♡", "Сделано! OwO ✧"]
+            return pick(cute[index % cute.count], "Готово")
+        case .failed(let kind):
+            return error(kind)
+        }
+    }
+
+    func stage(_ stage: String) -> String {
         switch stage {
-        case "looking": return "Ищу видео... (・・ )?"
-        case "video": return "Качаю видео... UwU"
-        case "audio": return "Качаю звук... ^^"
-        case "file": return "Качаю... OwO"
-        case "merging": return "Склеиваю видео и звук... >_<"
-        case "extracting": return "Достаю звук... ♪"
-        case "saving": return "Сохраняю... ♡"
-        default: return "Работаю... ^^"
+        case "looking": return pick("Ищу видео... (・・ )?", "Ищу видео...")
+        case "video": return pick("Качаю видео... UwU", "Скачиваю видео...")
+        case "audio": return pick("Качаю звук... ^^", "Скачиваю звук...")
+        case "file": return pick("Качаю... OwO", "Скачиваю...")
+        case "merging": return pick("Склеиваю видео и звук... >_<", "Объединяю видео и звук...")
+        case "extracting": return pick("Достаю звук... ♪", "Извлекаю звук...")
+        case "saving": return pick("Сохраняю... ♡", "Сохраняю...")
+        default: return pick("Работаю... ^^", "Работаю...")
         }
     }
 
-    static let done = ["Готово! ♡ UwU", "Ня! Всё скачалось ^^", "Ура, готово! (≧◡≦) ♡", "Сделано! OwO ✧"]
-    static let idle = ["Вставь ссылку и жми кнопку ^^", "Жду ссылочку~ UwU", "Что качаем сегодня? OwO"]
-
-    static func error(_ kind: String) -> String {
+    func error(_ kind: String) -> String {
         switch kind {
-        case "unsupported": return "Это не похоже на ссылку на видео >_<"
-        case "login": return "Нужен вход в аккаунт (｡•́︿•̀｡)"
-        case "unavailable": return "Видео не найдено или приватное (╥﹏╥)"
-        case "network": return "Проблемы с интернетом... >_<"
-        case "incompatible": return "У видео нет формата для iPhone (╥﹏╥)"
-        case "cancelled": return "Отменено. Ничего страшного ^^"
-        default: return "Ой-ой, что-то сломалось (╥﹏╥)"
+        case "unsupported": return pick("Это не похоже на ссылку на видео >_<", "Это не ссылка на видео")
+        case "login": return pick("Нужен вход в аккаунт (｡•́︿•̀｡)", "Нужен вход в аккаунт")
+        case "unavailable": return pick("Видео не найдено или приватное (╥﹏╥)", "Видео не найдено или приватное")
+        case "network": return pick("Проблемы с интернетом... >_<", "Нет связи с сайтом")
+        case "incompatible": return pick("У видео нет формата для iPhone (╥﹏╥)", "У видео нет формата для iPhone")
+        case "cancelled": return pick("Отменено. Ничего страшного ^^", "Отменено")
+        case "restart": return pick("Перезапусти приложение >_<", "Перезапусти приложение")
+        default: return pick("Ой-ой, что-то сломалось (╥﹏╥)", "Что-то пошло не так")
         }
     }
 
-    static func hint(_ kind: String, service: Service) -> String? {
+    /// A second line under an error, when there's something to do about it.
+    func hint(_ kind: String, service: Service) -> String? {
         switch kind {
         case "login":
             return service == .instagram
@@ -124,8 +201,88 @@ enum Kawaii {
                 : "Попробуй войти в Instagram на его вкладке"
         case "incompatible":
             return "Есть только VP9/AV1, а iPhone их не склеивает. Скачай на компьютере"
+        case "restart":
+            return "Смахни приложение вверх в переключателе приложений и открой снова"
+        case "other", "unavailable":
+            return service == .instagram ? nil : "Если раньше работало, обнови движок внизу экрана"
         default:
             return nil
         }
     }
+
+    // MARK: Link preview
+
+    var probing: String { pick("Смотрю, что за ссылка... (・・ )?", "Загружаю информацию...") }
+
+    func playlist(_ count: Int?) -> String {
+        let number = count.map { "\($0) " } ?? ""
+        return pick("плейлист: \(number)видео ✧", "Плейлист: \(number)видео")
+    }
+
+    // MARK: Engine update (footer)
+
+    func engineLine(_ version: String) -> String { pick("yt-dlp \(version) ♡", "yt-dlp \(version)") }
+    var updateButton: String { pick("обновить", "Обновить") }
+
+    func updateStage(_ stage: String) -> String {
+        switch stage {
+        case "checking": return pick("проверяю обновления... (・・ )?", "Проверяю обновления...")
+        case "downloading": return pick("качаю новый движок... UwU", "Скачиваю обновление...")
+        default: return pick("устанавливаю... ^^", "Устанавливаю...")
+        }
+    }
+
+    func updated(_ version: String) -> String {
+        pick("обновлено до \(version)! перезапусти приложение ^^", "Обновлено до \(version). Перезапусти приложение")
+    }
+
+    func upToDate(_ version: String) -> String {
+        pick("yt-dlp \(version) — уже самый свежий ✧", "yt-dlp \(version) — последняя версия")
+    }
+
+    func updateFailed(_ message: String) -> String {
+        pick("не получилось обновить >_< \(message)", "Не удалось обновить: \(message)")
+    }
+
+    // MARK: Library
+
+    var libraryEmpty: String { pick("Тут пока пусто ^^", "Пока ничего нет") }
+    var libraryEmptyHint: String { "Скачанные видео и звук появятся здесь" }
+    var delete: String { "Удалить" }
+    var saveToPhotosAction: String { "Сохранить в Фото" }
+    var shareAction: String { "Поделиться" }
+
+    // MARK: Re-sign timer and notifications
+
+    func resignTimer(left: TimeInterval, expires: Date) -> String {
+        if left <= 0 { return pick("подпись истекла, переподпиши приложение >_<", "Подпись истекла, переподпиши приложение") }
+        let minutes = Int(left) / 60
+        let days = minutes / 1_440, hours = minutes % 1_440 / 60, mins = minutes % 60
+        let time: String
+        if days > 0 {
+            time = "\(days) д \(hours) ч"
+        } else if hours > 0 {
+            time = "\(hours) ч \(mins) мин"
+        } else {
+            time = "\(mins) мин"
+        }
+        if left < 86_400 {
+            return pick("переподпиши сегодня! осталось \(time) >_<", "Переподпиши сегодня, осталось \(time)")
+        }
+        let date = expires.formatted(.dateTime.day().month(.abbreviated).hour().minute())
+        return pick("переподпись через \(time) (\(date)) ♡", "Переподпись через \(time) (\(date))")
+    }
+
+    var unknownSigning: String { pick("срок подписи неизвестен (симулятор?)", "Срок подписи неизвестен") }
+    var resignTitle: String { pick("Пора переподписать ♡", "Пора переподписать приложение") }
+    var resignTomorrow: String {
+        pick("Завтра приложение перестанет открываться. Переподпиши его в Sideloadly ^^",
+             "Завтра приложение перестанет открываться. Переподпиши его в Sideloadly")
+    }
+    var resignSoon: String {
+        pick("Осталось 3 часа до конца подписи! Переподпиши приложение >_<",
+             "Через 3 часа подпись закончится. Переподпиши приложение")
+    }
+
+    func backgroundDone(_ name: String) -> String { pick("Готово! ♡ \(name)", "Скачано: \(name)") }
 }

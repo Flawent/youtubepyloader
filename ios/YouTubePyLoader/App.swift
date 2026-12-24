@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct YouTubePyLoaderApp: App {
+struct MyawloaderApp: App {
     @StateObject private var manager = DownloadManager()
 
     init() {

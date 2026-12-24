@@ -19,7 +19,7 @@ import yt_dlp
 from yt_dlp.postprocessor import FFmpegExtractAudioPP, PostProcessor
 from yt_dlp.utils import DownloadError as YtDlpDownloadError
 
-__version__ = "1.1"
+__version__ = "1.2"
 
 DEFAULT_OUTPUT = os.path.join(os.path.expanduser("~"), "Downloads")
 MP3_QUALITY = "192"  # kbps

@@ -1,10 +1,12 @@
-"""Console version of the downloader (the window version is gui.py).
+"""myawloader, the console version (the window version is gui.py).
 
 Run without arguments for interactive mode, or pass a link and options:
 
     python ytdownloader.py https://youtu.be/... --audio-only
     python ytdownloader.py https://www.tiktok.com/@user/video/... --with-mp3
     python ytdownloader.py https://www.instagram.com/reel/... --cookies-from-browser firefox
+
+Add --plain for messages without the cute bits.
 """
 
 import argparse
@@ -24,6 +26,20 @@ STAGE_TEXT = {
     dl.DONE: "Finishing",
 }
 
+# The few messages that have a cute side; --plain picks the plain one.
+MESSAGES = {
+    "y_or_n": ("Type 'y' or 'n', pls!", "Type 'y' or 'n'."),
+    "done": ("Done! ♡⸜(˶˃ ᵕ ˂˶)⸝♡ Saved:", "Done! Saved:"),
+    "error": ("An error occurred. :( {error}", "An error occurred: {error}"),
+}
+kawaii = True
+
+
+def say(key, **values):
+    cute, plain = MESSAGES[key]
+    return (cute if kawaii else plain).format(**values)
+
+
 HINTS = {
     "ffmpeg": "Get ffmpeg from https://ffmpeg.org/download.html and make sure it's in PATH.",
     "login": "Try --cookies-from-browser firefox (or chrome, edge...) with a browser where you're logged in.",
@@ -38,7 +54,7 @@ def ask_yes_no(question):
             return True
         if answer in ("n", "no"):
             return False
-        print("Type 'y' or 'n', pls!")
+        print(say("y_or_n"))
 
 
 def print_progress(p):
@@ -51,8 +67,8 @@ def print_progress(p):
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Download videos or audio from YouTube, TikTok and Instagram.")
-    parser.add_argument("--version", action="version", version=f"youtubepyloader {dl.__version__}")
+    parser = argparse.ArgumentParser(description="myawloader: download videos or audio from YouTube, TikTok and Instagram.")
+    parser.add_argument("--version", action="version", version=f"myawloader {dl.__version__}")
     parser.add_argument("url", nargs="?", help="video or playlist link (asked interactively if omitted)")
     parser.add_argument("-o", "--output", default=dl.DEFAULT_OUTPUT, help=f"folder to save to (default: {dl.DEFAULT_OUTPUT})")
     parser.add_argument("-a", "--audio-only", action="store_true", help="download only the audio as MP3")
@@ -62,11 +78,14 @@ def parse_args():
                         help="make the video play in QuickTime / on iPhone (H.264 + AAC); may re-encode, which is slow")
     parser.add_argument("--cookies-from-browser", metavar="BROWSER",
                         help="use your login from this browser (firefox, chrome, edge...); Instagram often needs it")
+    parser.add_argument("--plain", action="store_true", help="plain messages, without emoticons")
     return parser.parse_args()
 
 
 def main():
+    global kawaii
     args = parse_args()
+    kawaii = not args.plain
     interactive = args.url is None
     code = 0
     try:
@@ -83,14 +102,14 @@ def main():
             with_mp3=with_mp3, max_res=args.max_res, cookies_from_browser=args.cookies_from_browser,
             quicktime=args.quicktime,
         )
-        print("\n\nDone! ♡⸜(˶˃ ᵕ ˂˶)⸝♡ Saved:")
+        print("\n\n" + say("done"))
         for path in result.files:
             print(f"  {path}")
     except KeyboardInterrupt:
         print("\nCancelled.")
         return 130
     except dl.DownloadFailed as e:
-        print(f"\n\nAn error occurred. :( {e}")
+        print("\n\n" + say("error", error=e))
         if e.kind in HINTS:
             print(HINTS[e.kind])
         code = 1

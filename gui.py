@@ -1,11 +1,12 @@
-"""Window version: tabs for YouTube / TikTok / Instagram, a link field, two pink buttons
-and a progress bar. Run it with:  python gui.py   (or double-click gui.pyw on Windows)
+"""myawloader, the window version: tabs for YouTube / TikTok / Instagram, a link field,
+two pink buttons and a progress bar. Run it with:  python gui.py   (or double-click gui.pyw on Windows)
+
+All the texts live in texts.py, in a cute and a plain style (the UwU switch in the corner).
 """
 
 import json
 import os
 import queue
-import random
 import subprocess
 import sys
 import threading
@@ -14,6 +15,8 @@ from tkinter import filedialog
 import customtkinter as ctk
 
 import downloader as dl
+import texts
+from texts import Text
 
 # ---------- look ----------
 
@@ -29,49 +32,15 @@ TEXT = "#F7E8F0"
 MUTED = "#8C7C85"
 ERROR = "#FF8FA8"
 
-TABS = {
-    "youtube": ("YouTube", "YouTube ^^", "вставь ссылку на YouTube UwU"),
-    "tiktok": ("TikTok", "TikTok OwO", "вставь ссылку на TikTok ^^"),
-    "instagram": ("Instagram", "Instagram ✧", "вставь ссылку на Instagram UwU"),
-}
-
-STAGE_TEXT = {
-    dl.LOOKING: "Ищу видео... (・・ )?",
-    dl.VIDEO: "Качаю видео... UwU",
-    dl.AUDIO: "Качаю звук... ^^",
-    dl.FILE: "Качаю... OwO",
-    dl.MERGING: "Склеиваю видео и звук... >_<",
-    dl.MP3: "Превращаю в MP3... ✧",
-    dl.REMUX: "Упаковываю в MP4... ^^",
-    dl.RECODE: "Перекодирую для QuickTime... это небыстро >_<",
-    dl.DONE: "Почти всё... ♡",
-}
-
-DONE_TEXT = ["Готово! ♡ UwU", "Ня! Всё скачалось ^^", "Ура, готово! (≧◡≦) ♡", "Сделано! OwO ✧"]
-
-IDLE_TEXT = ["Вставь ссылку и жми кнопку ^^", "Жду ссылочку~ UwU", "Что качаем сегодня? OwO"]
-
-ERROR_TEXT = {
-    "ffmpeg": "Нет ffmpeg (╥﹏╥) Установи его, см. README",
-    "unsupported": "Это не похоже на ссылку на видео >_<",
-    "login": "Нужен вход в аккаунт (｡•́︿•̀｡)",
-    "unavailable": "Видео не найдено или приватное (╥﹏╥)",
-    "network": "Проблемы с интернетом... >_<",
-    "cancelled": "Отменено. Ничего страшного ^^",
-    "other": "Ой-ой, что-то сломалось (╥﹏╥)",
-}
-
-LOGIN_HINT = {
-    "instagram": "Выбери браузер, где открыт твой аккаунт Instagram, и попробуй снова",
-    "other": "Попробуй выбрать браузер со входом на вкладке Instagram",
-}
+TABS = {"youtube": "YouTube", "tiktok": "TikTok", "instagram": "Instagram"}
 
 BROWSERS = ["не использовать", "firefox", "chrome", "edge", "brave", "opera", "safari"]
 
-# Video quality menu: label -> maximum height (None = the best there is).
+# Video quality menu: key -> maximum height (None = the best there is). The keys are also
+# the menu labels, except "best", whose label comes from texts.py.
 # If a video has nothing at or below the chosen height, the closest one above is used.
 QUALITIES = {
-    "лучшее ✧": None,
+    "best": None,
     "2160p (4K)": 2160,
     "1440p": 1440,
     "1080p": 1080,
@@ -80,7 +49,8 @@ QUALITIES = {
     "360p": 360,
 }
 
-CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".youtubepyloader.json")
+CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".myawloader.json")
+OLD_CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".youtubepyloader.json")  # before the rename
 
 # On Windows/Linux, Ctrl+V etc. don't work in Tk when a non-Latin layout (e.g. Russian)
 # is active, because the key comes in as a Cyrillic letter. Match by physical key instead.
@@ -93,11 +63,16 @@ else:
 
 
 def load_config():
-    try:
-        with open(CONFIG_PATH, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return {}
+    # Settings saved before the rename are picked up from the old file (and then saved to the new one).
+    for path in (CONFIG_PATH, OLD_CONFIG_PATH):
+        try:
+            with open(path, encoding="utf-8") as f:
+                config = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if isinstance(config, dict):
+            return config
+    return {}
 
 
 def save_config(config):
@@ -139,11 +114,13 @@ def human_eta(seconds):
 class App(ctk.CTk):
     def __init__(self):
         super().__init__(fg_color=BG)
-        self.title(f"youtubepyloader {dl.__version__} ♡")
         self.geometry("600x440")
         self.resizable(False, False)
 
         self.config_data = load_config()
+        self.kawaii = bool(self.config_data.get("kawaii", True))
+        self._translated = []  # (widget, option, texts key) to update when the style changes
+        self._status = (Text("idle"), TEXT, "")
         self.output_folder = self.config_data.get("output_folder") or dl.DEFAULT_OUTPUT
         self.events = queue.Queue()
         self.worker = None
@@ -152,6 +129,7 @@ class App(ctk.CTk):
         self.service = "youtube"
 
         self._build()
+        self._apply_style()
         self.select_tab("youtube")
         self.after(50, self._poll_events)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
@@ -166,13 +144,23 @@ class App(ctk.CTk):
         tab_bar = ctk.CTkFrame(self, fg_color="transparent")
         tab_bar.pack(pady=(18, 0))
         self.tab_buttons = {}
-        for key, (label, _, _) in TABS.items():
+        for key, label in TABS.items():
             button = ctk.CTkButton(
                 tab_bar, text=label, width=130, height=34, corner_radius=17, font=bold,
                 border_width=2, border_color=PINK, command=lambda k=key: self.select_tab(k),
             )
             button.pack(side="left", padx=6)
             self.tab_buttons[key] = button
+
+        # The kawaii switch: on = cute texts with ^^ and UwU, off = plain texts. Remembered.
+        self.kawaii_var = ctk.BooleanVar(value=self.kawaii)
+        self.kawaii_switch = ctk.CTkSwitch(
+            self, text="UwU", variable=self.kawaii_var, command=self._on_kawaii_change,
+            font=ctk.CTkFont(size=12, weight="bold"), text_color=PINK, width=0,
+            switch_width=34, switch_height=18, fg_color=TRACK, progress_color=PINK,
+            button_color=TEXT, button_hover_color="#FFFFFF",
+        )
+        self.kawaii_switch.place(relx=1.0, x=-14, y=35, anchor="e")  # level with the tabs
 
         self.header = ctk.CTkLabel(self, text="", text_color=TEXT, font=ctk.CTkFont(size=26, weight="bold"))
         self.header.pack(pady=(18, 10))
@@ -188,11 +176,12 @@ class App(ctk.CTk):
         self.entry.bind("<Return>", lambda e: self.start(audio_only=False))
         self.entry.bind("<Control-KeyPress>", self._layout_independent_shortcuts)
         self.paste_button = ctk.CTkButton(
-            link_row, text="вставить", width=90, height=40, corner_radius=12, font=font,
+            link_row, width=90, height=40, corner_radius=12, font=font,
             fg_color=FIELD, hover_color=FIELD_BORDER, text_color=PINK, border_width=1,
             border_color=FIELD_BORDER, command=self.paste,
         )
         self.paste_button.pack(side="left", padx=(8, 0))
+        self._translate(self.paste_button, "paste")
 
         # The two main buttons.
         button_row = ctk.CTkFrame(self, fg_color="transparent")
@@ -201,10 +190,12 @@ class App(ctk.CTk):
             width=200, height=44, corner_radius=22, font=bold, fg_color=PINK, hover_color=PINK_HOVER,
             text_color=PINK_TEXT, text_color_disabled=PINK_TEXT,
         )
-        self.video_button = ctk.CTkButton(button_row, text="Скачать видео ♡", command=lambda: self.start(False), **style)
+        self.video_button = ctk.CTkButton(button_row, command=lambda: self.start(False), **style)
         self.video_button.pack(side="left", padx=8)
-        self.audio_button = ctk.CTkButton(button_row, text="Скачать аудио ♪", command=lambda: self.start(True), **style)
+        self._translate(self.video_button, "download_video")
+        self.audio_button = ctk.CTkButton(button_row, command=lambda: self.start(True), **style)
         self.audio_button.pack(side="left", padx=8)
+        self._translate(self.audio_button, "download_audio")
 
         # Options: video quality (always) and browser login (Instagram tab only).
         options_row = ctk.CTkFrame(self, fg_color="transparent")
@@ -215,27 +206,33 @@ class App(ctk.CTk):
             text_color=TEXT, text_color_disabled=MUTED, dropdown_fg_color=FIELD, dropdown_text_color=TEXT,
             dropdown_hover_color=FIELD_BORDER, font=small_font, dropdown_font=small_font,
         )
-        ctk.CTkLabel(options_row, text="качество видео:", text_color=MUTED, font=small_font).pack(side="left", padx=(0, 8))
+        quality_label = ctk.CTkLabel(options_row, text_color=MUTED, font=small_font)
+        quality_label.pack(side="left", padx=(0, 8))
+        self._translate(quality_label, "quality")
         self.quality_menu = ctk.CTkOptionMenu(
             options_row, values=list(QUALITIES), width=130, command=self._on_quality_change, **menu_style,
         )
+        # Older versions saved the menu label ("лучшее ✧"), which ends up as "best" here.
         saved_quality = self.config_data.get("quality")
-        self.quality_menu.set(saved_quality if saved_quality in QUALITIES else next(iter(QUALITIES)))
+        self.quality = saved_quality if saved_quality in QUALITIES else "best"
         self.quality_menu.pack(side="left")
 
         # Off by default: most players (VLC, browsers, Windows) play VP9/AV1 just fine.
         self.quicktime_var = ctk.BooleanVar(value=bool(self.config_data.get("quicktime", False)))
         self.quicktime_box = ctk.CTkCheckBox(
-            options_row, text="для QuickTime / iPhone", variable=self.quicktime_var, font=small_font,
+            options_row, variable=self.quicktime_var, font=small_font,
             text_color=MUTED, fg_color=PINK, hover_color=PINK_HOVER, border_color=PINK,
             checkmark_color=PINK_TEXT, checkbox_width=20, checkbox_height=20, corner_radius=6,
             command=self._on_quicktime_change,
         )
         self.quicktime_box.pack(side="left", padx=(18, 0))
+        self._translate(self.quicktime_box, "quicktime")
 
         # Instagram often refuses anonymous downloads, so it can use a browser's login.
         self.cookies_box = ctk.CTkFrame(self, fg_color="transparent")
-        ctk.CTkLabel(self.cookies_box, text="вход через браузер:", text_color=MUTED, font=small_font).pack(side="left", padx=(0, 8))
+        browser_label = ctk.CTkLabel(self.cookies_box, text_color=MUTED, font=small_font)
+        browser_label.pack(side="left", padx=(0, 8))
+        self._translate(browser_label, "browser")
         self.browser_menu = ctk.CTkOptionMenu(
             self.cookies_box, values=BROWSERS, width=150, command=self._on_browser_change, **menu_style,
         )
@@ -251,9 +248,12 @@ class App(ctk.CTk):
         self.folder_label = ctk.CTkLabel(folder_row, text="", text_color=MUTED, font=ctk.CTkFont(size=12), anchor="w")
         self.folder_label.pack(side="left")
         small = dict(width=10, height=22, fg_color="transparent", hover_color=FIELD, text_color=PINK, font=ctk.CTkFont(size=12, underline=True))
-        ctk.CTkButton(folder_row, text="открыть", command=lambda: open_folder(self.output_folder), **small).pack(side="right")
-        ctk.CTkButton(folder_row, text="сменить", command=self.choose_folder, **small).pack(side="right", padx=(0, 6))
-        self._update_folder_label()
+        open_button = ctk.CTkButton(folder_row, command=lambda: open_folder(self.output_folder), **small)
+        open_button.pack(side="right")
+        self._translate(open_button, "open_folder")
+        change_button = ctk.CTkButton(folder_row, command=self.choose_folder, **small)
+        change_button.pack(side="right", padx=(0, 6))
+        self._translate(change_button, "change_folder")
 
         self.detail_label = ctk.CTkLabel(status_area, text="", text_color=MUTED, font=ctk.CTkFont(size=12), anchor="w")
         self.detail_label.pack(side="bottom", fill="x", pady=(4, 0))
@@ -269,15 +269,46 @@ class App(ctk.CTk):
         status_row = ctk.CTkFrame(status_area, fg_color="transparent", height=30)
         status_row.pack(side="bottom", fill="x", pady=(0, 6))
         status_row.pack_propagate(False)  # keep the height when the cancel button hides
-        self.status_label = ctk.CTkLabel(status_row, text=random.choice(IDLE_TEXT), text_color=TEXT, font=font, anchor="w")
+        self.status_label = ctk.CTkLabel(status_row, text="", text_color=TEXT, font=font, anchor="w")
         self.status_label.pack(side="left", fill="x", expand=True)
         # Shown only while downloading.
         self.cancel_button = ctk.CTkButton(
-            status_row, text="✕ отмена", width=96, height=28, corner_radius=14, font=small_font,
+            status_row, width=96, height=28, corner_radius=14, font=small_font,
             fg_color="transparent", hover_color=FIELD, text_color=PINK, border_width=2, border_color=PINK,
             command=self.cancel,
         )
+        self._translate(self.cancel_button, "cancel")
         self.bind("<Escape>", lambda e: self.cancel())
+
+    # ---------- texts: cute or plain ----------
+
+    def word(self, key, **values):
+        return texts.lookup(self.kawaii, key, **values)
+
+    def _translate(self, widget, key, option="text"):
+        """Remember that this widget shows this text, so it can change with the style."""
+        self._translated.append((widget, option, key))
+
+    def _apply_style(self):
+        """Show every text in the current style (cute or plain)."""
+        self.title(self.word("title", version=dl.__version__))
+        self.kawaii_switch.configure(text_color=PINK if self.kawaii else MUTED)
+        for widget, option, key in self._translated:
+            widget.configure(**{option: self.word(key)})
+        self.quality_menu.configure(values=[self._quality_label(k) for k in QUALITIES])
+        self.quality_menu.set(self._quality_label(self.quality))
+        self._update_folder_label()
+        self._update_tab_texts()
+        self._show_status()
+
+    def _on_kawaii_change(self):
+        self.kawaii = self.kawaii_var.get()
+        self.config_data["kawaii"] = self.kawaii
+        save_config(self.config_data)
+        self._apply_style()
+
+    def _quality_label(self, key):
+        return self.word("quality_best") if key == "best" else key
 
     # ---------- tabs and small actions ----------
 
@@ -288,13 +319,15 @@ class App(ctk.CTk):
                 button.configure(fg_color=PINK, hover_color=PINK_HOVER, text_color=PINK_TEXT)
             else:
                 button.configure(fg_color="transparent", hover_color=FIELD, text_color=PINK)
-        _, header, placeholder = TABS[key]
-        self.header.configure(text=header)
-        self.entry.configure(placeholder_text=placeholder)
+        self._update_tab_texts()
         if key == "instagram":
             self.cookies_box.pack(after=self.quality_menu.master, pady=(10, 0))
         else:
             self.cookies_box.pack_forget()
+
+    def _update_tab_texts(self):
+        self.header.configure(text=self.word(f"header.{self.service}"))
+        self.entry.configure(placeholder_text=self.word(f"placeholder.{self.service}"))
 
     def paste(self):
         try:
@@ -314,7 +347,7 @@ class App(ctk.CTk):
             return "break"
 
     def choose_folder(self):
-        folder = filedialog.askdirectory(initialdir=self.output_folder, title="Куда сохранять? ^^")
+        folder = filedialog.askdirectory(initialdir=self.output_folder, title=self.word("choose_folder"))
         if folder:
             self.output_folder = folder
             self.config_data["output_folder"] = folder
@@ -322,14 +355,15 @@ class App(ctk.CTk):
             self._update_folder_label()
 
     def _update_folder_label(self):
-        self.folder_label.configure(text=f"папка: {short_path(self.output_folder)}")
+        self.folder_label.configure(text=self.word("folder", path=short_path(self.output_folder)))
 
     def _on_quicktime_change(self):
         self.config_data["quicktime"] = self.quicktime_var.get()
         save_config(self.config_data)
 
-    def _on_quality_change(self, value):
-        self.config_data["quality"] = value
+    def _on_quality_change(self, label):
+        self.quality = label if label in QUALITIES else "best"
+        self.config_data["quality"] = self.quality
         save_config(self.config_data)
 
     def _on_browser_change(self, value):
@@ -337,8 +371,14 @@ class App(ctk.CTk):
         save_config(self.config_data)
 
     def set_status(self, text, color=TEXT, detail=""):
-        self.status_label.configure(text=text, text_color=color)
-        self.detail_label.configure(text=detail)
+        """text and detail: a Text (shown in the current style, redrawn when it changes) or a string."""
+        self._status = (text, color, detail)
+        self._show_status()
+
+    def _show_status(self):
+        text, color, detail = self._status
+        self.status_label.configure(text=texts.render(text, self.kawaii), text_color=color)
+        self.detail_label.configure(text=texts.render(detail, self.kawaii)[:90])
 
     def set_progress(self, percent):
         # At 0% the bar would still draw a small pink dot, so hide the color until it starts.
@@ -355,7 +395,7 @@ class App(ctk.CTk):
         if self.busy() and not self.cancel_event.is_set():
             self.cancel_event.set()
             self.cancel_button.configure(state="disabled")
-            self.set_status("Отменяю... >_<")
+            self.set_status(Text("cancelling"))
 
     def _set_busy(self, busy):
         """Lock the buttons and menus while downloading and show the cancel button."""
@@ -375,7 +415,7 @@ class App(ctk.CTk):
             return
         url = self.entry.get().strip()
         if not url:
-            self.set_status("Сначала вставь ссылку >_<", ERROR)
+            self.set_status(Text("no_link"), ERROR)
             return
         service = dl.detect_service(url)
         if service and service != self.service:
@@ -384,12 +424,12 @@ class App(ctk.CTk):
         browser = self.browser_menu.get()
         cookies = browser if service == "instagram" and browser != BROWSERS[0] else None
 
-        max_res = None if audio_only else QUALITIES[self.quality_menu.get()]
+        max_res = None if audio_only else QUALITIES[self.quality]
         quicktime = self.quicktime_var.get()
 
         self._set_busy(True)
         self.set_progress(0)
-        self.set_status(STAGE_TEXT[dl.LOOKING])
+        self.set_status(Text(f"stage.{dl.LOOKING}"))
 
         self.cancel_event = threading.Event()
         self.worker = threading.Thread(
@@ -425,29 +465,28 @@ class App(ctk.CTk):
 
     def _on_progress(self, p):
         self.set_progress(p.percent)
-        text = STAGE_TEXT.get(p.stage, "")
-        if p.items > 1:
-            text += f"  ({p.item}/{p.items})"
+        suffix = f"  ({p.item}/{p.items})" if p.items > 1 else ""
         detail = "  ·  ".join(x for x in (p.title[:45], human_speed(p.speed), human_eta(p.eta)) if x)
-        self.set_status(text, detail=detail)
+        self.set_status(Text(f"stage.{p.stage}", suffix), detail=detail)
 
     def _on_done(self, result):
         self._reset_buttons()
         self.set_progress(100)
-        names = ", ".join(os.path.basename(f) for f in result.files) or "в папке загрузок"
-        self.set_status(random.choice(DONE_TEXT), detail=f"сохранено: {names}"[:90])
+        names = ", ".join(os.path.basename(f) for f in result.files) or self.word("saved_somewhere")
+        self.set_status(Text("done"), detail=Text("saved", names=names))
 
     def _on_error(self, error):
         self._reset_buttons()
         self.set_progress(0)
         if error.kind == "cancelled":
-            self.set_status(ERROR_TEXT["cancelled"])
+            self.set_status(Text("error.cancelled"))
             return
         if error.kind == "login":
-            detail = LOGIN_HINT["instagram" if self.service == "instagram" else "other"]
+            detail = Text("login_hint.instagram" if self.service == "instagram" else "login_hint.other")
         else:
-            detail = str(error).splitlines()[0][:90]
-        self.set_status(ERROR_TEXT.get(error.kind, ERROR_TEXT["other"]), ERROR, detail)
+            detail = str(error).splitlines()[0]
+        kind = error.kind if f"error.{error.kind}" in texts.CUTE else "other"
+        self.set_status(Text(f"error.{kind}"), ERROR, detail)
 
     def _reset_buttons(self):
         self._set_busy(False)
@@ -457,7 +496,7 @@ class App(ctk.CTk):
             # Stop the download first so half-finished files get cleaned up.
             self.closing = True
             self.cancel_event.set()
-            self.set_status("Пока-пока~ убираю за собой ^^")
+            self.set_status(Text("closing"))
         else:
             self.destroy()
 

@@ -83,41 +83,31 @@ final class PythonEngine: NSObject {
         cancelLock.unlock()
     }
 
-    /// Run one download job. `onEvent` gets each progress event (JSON) on the engine thread.
-    /// Returns the engine's JSON answer.
-    func run(job: [String: Any], onEvent: @escaping (String) -> Void) async -> String {
-        let jobJSON = String(data: (try? JSONSerialization.data(withJSONObject: job)) ?? Data(), encoding: .utf8) ?? "{}"
+    /// Call one of the engine's functions (run, probe, update, about) with a JSON argument.
+    /// `onEvent` gets each progress event (JSON) on the engine thread. Returns the engine's JSON answer.
+    ///
+    /// Calls run one at a time, in order. `cancellable` calls (downloads, updates) clear the cancel
+    /// flag right now, when they're asked for, so a cancel pressed while one waits behind a
+    /// preview isn't lost; other calls never see a cancel.
+    func call(_ function: String, _ argument: [String: Any] = [:], cancellable: Bool = false,
+              onEvent: ((String) -> Void)? = nil) async -> String {
+        let json = String(data: (try? JSONSerialization.data(withJSONObject: argument)) ?? Data(), encoding: .utf8) ?? "{}"
+        if cancellable {
+            cancelLock.lock()
+            cancelled = false
+            cancelLock.unlock()
+        }
         return await withCheckedContinuation { continuation in
             enqueue {
                 if let error = self.startPython() {
                     continuation.resume(returning: Self.errorJSON(error))
                     return
                 }
-                self.cancelLock.lock()
-                self.cancelled = false
-                self.cancelLock.unlock()
-
                 self.eventHandler = onEvent
-                let answer = ytp_run_job(jobJSON, pythonEmit, pythonShouldCancel)
+                let answer = ytp_call(function, json, pythonEmit, cancellable ? pythonShouldCancel : pythonNeverCancel)
                 self.eventHandler = nil
 
                 let text = answer.map { String(cString: $0) } ?? Self.errorJSON("No answer from Python")
-                ytp_free(answer)
-                continuation.resume(returning: text)
-            }
-        }
-    }
-
-    /// yt-dlp's version, shown at the bottom of the screen.
-    func engineVersion() async -> String {
-        await withCheckedContinuation { continuation in
-            enqueue {
-                guard self.startPython() == nil else {
-                    continuation.resume(returning: "?")
-                    return
-                }
-                let answer = ytp_engine_version()
-                let text = answer.map { String(cString: $0) } ?? "?"
                 ytp_free(answer)
                 continuation.resume(returning: text)
             }
@@ -140,3 +130,5 @@ private let pythonEmit: ytp_emit_fn = { json in
 private let pythonShouldCancel: ytp_cancel_fn = {
     PythonEngine.shared.isCancelled ? 1 : 0
 }
+
+private let pythonNeverCancel: ytp_cancel_fn = { 0 }
