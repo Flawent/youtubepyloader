@@ -430,7 +430,8 @@ def _probe(job, emit, should_cancel):
                 continue  # nothing an iPhone can play at this setting
             chosen_any = chosen_any or chosen
             parts = chosen.get("requested_formats") or [chosen]
-            options[key] = {"height": chosen.get("height") if key != "audio" else None,
+            sides = [side for side in (chosen.get("width"), chosen.get("height")) if side]
+            options[key] = {"height": min(sides) if sides and key != "audio" else None,  # "720p" of a vertical video too
                             "size": _size(parts, chosen.get("duration"))}
         if chosen_any is None:
             raise Failed("incompatible", "Requested format is not available")
