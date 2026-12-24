@@ -77,6 +77,12 @@ final class PythonEngine: NSObject {
         return cancelled
     }
 
+    private func resetCancel() {
+        cancelLock.lock()
+        cancelled = false
+        cancelLock.unlock()
+    }
+
     func cancel() {
         cancelLock.lock()
         cancelled = true
@@ -92,11 +98,7 @@ final class PythonEngine: NSObject {
     func call(_ function: String, _ argument: [String: Any] = [:], cancellable: Bool = false,
               onEvent: ((String) -> Void)? = nil) async -> String {
         let json = String(data: (try? JSONSerialization.data(withJSONObject: argument)) ?? Data(), encoding: .utf8) ?? "{}"
-        if cancellable {
-            cancelLock.lock()
-            cancelled = false
-            cancelLock.unlock()
-        }
+        if cancellable { resetCancel() }
         return await withCheckedContinuation { continuation in
             enqueue {
                 if let error = self.startPython() {

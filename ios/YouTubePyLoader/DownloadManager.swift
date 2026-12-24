@@ -267,7 +267,7 @@ final class DownloadManager: ObservableObject {
         guard !isUpdatingEngine, !isBusy else { return }
         isUpdatingEngine = true
         engineNote = .working("checking", 0)
-        Task {
+        Task { [weak self] in
             let answer = await PythonEngine.shared.call("update", cancellable: true) { [weak self] json in
                 Task { @MainActor in
                     guard let self, self.isUpdatingEngine,
@@ -276,6 +276,7 @@ final class DownloadManager: ObservableObject {
                     self.engineNote = .working(event.stage ?? "", event.percent ?? 0)
                 }
             }
+            guard let self else { return }
             isUpdatingEngine = false
             guard let result = try? JSONDecoder().decode(EngineUpdate.self, from: Data(answer.utf8)) else {
                 engineNote = .failed("непонятный ответ")
